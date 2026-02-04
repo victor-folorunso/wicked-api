@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI CAPTCHA Solver</title>
+  <title>AI CAPTCHA Solver v2.0</title>
   <style>
     * {
       margin: 0;
@@ -26,8 +26,10 @@
       border-radius: 16px;
       box-shadow: 0 20px 60px rgba(0,0,0,0.3);
       padding: 40px;
-      max-width: 800px;
+      max-width: 900px;
       width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
     }
     
     h1 {
@@ -53,18 +55,85 @@
       font-weight: 500;
     }
     
-    input[type="text"] {
+    .label-optional {
+      font-weight: normal;
+      color: #999;
+      font-size: 12px;
+    }
+    
+    input[type="text"],
+    input[type="number"],
+    select,
+    textarea {
       width: 100%;
       padding: 12px 16px;
       border: 2px solid #e0e0e0;
       border-radius: 8px;
       font-size: 16px;
       transition: border-color 0.3s;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     }
     
-    input[type="text"]:focus {
+    textarea {
+      resize: vertical;
+      min-height: 80px;
+      font-family: 'Courier New', monospace;
+      font-size: 14px;
+    }
+    
+    input[type="text"]:focus,
+    input[type="number"]:focus,
+    select:focus,
+    textarea:focus {
       outline: none;
       border-color: #667eea;
+    }
+    
+    .advanced-section {
+      background: #f9f9f9;
+      padding: 20px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+    
+    .advanced-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      user-select: none;
+    }
+    
+    .advanced-header h3 {
+      color: #555;
+      font-size: 16px;
+    }
+    
+    .advanced-content {
+      margin-top: 20px;
+      display: none;
+    }
+    
+    .advanced-content.show {
+      display: block;
+    }
+    
+    .toggle-icon {
+      color: #667eea;
+      font-weight: bold;
+      font-size: 20px;
+    }
+    
+    .row {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 12px;
+    }
+    
+    .help-text {
+      font-size: 12px;
+      color: #888;
+      margin-top: 4px;
     }
     
     .button-group {
@@ -246,23 +315,136 @@
       color: #888;
       font-size: 12px;
     }
+
+    .example-presets {
+      background: #e8f5e9;
+      padding: 12px;
+      border-radius: 6px;
+      margin-bottom: 20px;
+    }
+
+    .preset-btn {
+      background: white;
+      border: 1px solid #4caf50;
+      color: #4caf50;
+      padding: 8px 16px;
+      border-radius: 6px;
+      margin: 4px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.2s;
+    }
+
+    .preset-btn:hover {
+      background: #4caf50;
+      color: white;
+    }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>🤖 AI CAPTCHA Solver</h1>
-    <p class="subtitle">Solve reCAPTCHA challenges using GPT-4 Vision</p>
+    <h1>🤖 AI CAPTCHA Solver v2.0</h1>
+    <p class="subtitle">Solve reCAPTCHA challenges on ANY website using GPT-4 Vision</p>
     
+    <!-- Basic Settings -->
     <div class="input-group">
-      <label for="url-input">Target URL</label>
+      <label for="url-input">Target URL *</label>
       <input 
         type="text" 
         id="url-input" 
         placeholder="https://example.com/form-with-captcha"
         value=""
       />
+      <div class="help-text">The URL of the page containing the reCAPTCHA</div>
+    </div>
+
+    <!-- Example Presets -->
+    <div class="example-presets">
+      <strong style="color: #2e7d32;">📋 Quick Presets:</strong><br>
+      <button class="preset-btn" onclick="loadPreset('nyc')">NYC Towed Vehicle</button>
+      <button class="preset-btn" onclick="loadPreset('generic')">Generic Form</button>
     </div>
     
+    <!-- Advanced Settings -->
+    <div class="advanced-section">
+      <div class="advanced-header" onclick="toggleAdvanced()">
+        <h3>⚙️ Advanced Settings (Custom Selectors)</h3>
+        <span class="toggle-icon" id="toggle-icon">+</span>
+      </div>
+      
+      <div class="advanced-content" id="advanced-content">
+        
+        <!-- Form Fields -->
+        <div class="input-group">
+          <label for="form-fields">
+            Form Fields to Fill <span class="label-optional">(optional)</span>
+          </label>
+          <textarea 
+            id="form-fields" 
+            placeholder='{"#email": "test@example.com", "#phone": "1234567890"}'
+          ></textarea>
+          <div class="help-text">JSON object: {selector: value}. Use CSS selectors (#id, .class, [name="field"])</div>
+        </div>
+
+        <div class="row">
+          <div class="input-group">
+            <label for="field-selector-type">Field Selector Type</label>
+            <select id="field-selector-type">
+              <option value="css">CSS Selector</option>
+              <option value="xpath">XPath</option>
+              <option value="name">Name Attribute</option>
+              <option value="id">ID Attribute</option>
+            </select>
+          </div>
+          <div class="input-group">
+            <label for="wait-after-form">Wait After Form (seconds)</label>
+            <input type="number" id="wait-after-form" value="1" min="0" max="10" />
+          </div>
+        </div>
+
+        <!-- Trigger Element -->
+        <div class="input-group">
+          <label for="trigger-selector">
+            Trigger Element <span class="label-optional">(optional)</span>
+          </label>
+          <input 
+            type="text" 
+            id="trigger-selector" 
+            placeholder='//img[@alt="Locate Towed Vehicle"]/parent::a'
+          />
+          <div class="help-text">Selector for button/link that shows the CAPTCHA (if not immediately visible)</div>
+        </div>
+
+        <div class="row">
+          <div class="input-group">
+            <label for="trigger-type">Trigger Selector Type</label>
+            <select id="trigger-type">
+              <option value="css">CSS Selector</option>
+              <option value="xpath" selected>XPath</option>
+            </select>
+          </div>
+          <div class="input-group">
+            <label for="wait-before-captcha">Wait Before CAPTCHA (seconds)</label>
+            <input type="number" id="wait-before-captcha" value="2" min="0" max="10" />
+          </div>
+        </div>
+
+        <!-- CAPTCHA Selector -->
+        <div class="input-group">
+          <label for="captcha-selector">reCAPTCHA Container Selector</label>
+          <input 
+            type="text" 
+            id="captcha-selector" 
+            value=".g-recaptcha"
+            placeholder=".g-recaptcha"
+          />
+          <div class="help-text">CSS selector for the reCAPTCHA div (rarely needs changing)</div>
+        </div>
+
+      </div>
+    </div>
+    
+    <!-- Action Buttons -->
     <div class="button-group">
       <button class="btn-primary" id="solve-btn" onclick="solveCaptcha()">
         🚀 Solve CAPTCHA
@@ -276,23 +458,52 @@
     
     <div class="loading-spinner" id="spinner"></div>
     
+    <!-- Challenge Display -->
     <div class="challenge-section" id="challenge-section">
       <div class="prompt" id="prompt">Loading challenge...</div>
       <div class="grid" id="grid"></div>
     </div>
     
+    <!-- Results -->
     <div class="result-section" id="result-section">
       <h3>📊 Results</h3>
       <div id="result-content"></div>
     </div>
     
     <div class="footer">
-      AI CAPTCHA Solver v1.0 | For educational purposes only
+      AI CAPTCHA Solver v2.0 | For educational purposes only | Now with custom selector support
     </div>
   </div>
 
   <script>
     let currentChallenge = null;
+
+    // Toggle advanced settings
+    function toggleAdvanced() {
+      const content = document.getElementById('advanced-content');
+      const icon = document.getElementById('toggle-icon');
+      content.classList.toggle('show');
+      icon.textContent = content.classList.contains('show') ? '−' : '+';
+    }
+
+    // Load preset configurations
+    function loadPreset(preset) {
+      if (preset === 'nyc') {
+        document.getElementById('url-input').value = 'https://nycserv.nyc.gov/NYCServWeb/NYCSERVMain';
+        document.getElementById('form-fields').value = '{"searchplate": "ABC1234"}';
+        document.getElementById('field-selector-type').value = 'name';
+        document.getElementById('trigger-selector').value = '//img[@alt="Locate Towed Vehicle"]/parent::a';
+        document.getElementById('trigger-type').value = 'xpath';
+        showStatus('✅ Loaded NYC Towed Vehicle preset', 'success');
+      } else if (preset === 'generic') {
+        document.getElementById('url-input').value = '';
+        document.getElementById('form-fields').value = '';
+        document.getElementById('trigger-selector').value = '';
+        document.getElementById('field-selector-type').value = 'css';
+        document.getElementById('trigger-type').value = 'css';
+        showStatus('✅ Loaded generic preset', 'success');
+      }
+    }
 
     function showStatus(message, type = 'info') {
       const statusBox = document.getElementById('status-box');
@@ -326,6 +537,33 @@
         return;
       }
 
+      // Build request payload
+      const payload = {
+        url: url,
+        captcha_selector: document.getElementById('captcha-selector').value || '.g-recaptcha',
+        wait_before_captcha: parseInt(document.getElementById('wait-before-captcha').value) || 2,
+        wait_after_form: parseInt(document.getElementById('wait-after-form').value) || 1
+      };
+
+      // Add trigger selector if provided
+      const triggerSelector = document.getElementById('trigger-selector').value.trim();
+      if (triggerSelector) {
+        payload.trigger_selector = triggerSelector;
+        payload.trigger_type = document.getElementById('trigger-type').value;
+      }
+
+      // Parse form fields if provided
+      const formFieldsText = document.getElementById('form-fields').value.trim();
+      if (formFieldsText) {
+        try {
+          payload.form_fields = JSON.parse(formFieldsText);
+          payload.field_selector_type = document.getElementById('field-selector-type').value;
+        } catch (e) {
+          showStatus('❌ Invalid JSON in form fields: ' + e.message, 'error');
+          return;
+        }
+      }
+
       // Disable button and show loading
       const solveBtn = document.getElementById('solve-btn');
       solveBtn.disabled = true;
@@ -344,7 +582,7 @@
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ url })
+          body: JSON.stringify(payload)
         });
 
         const data = await response.json();
@@ -416,6 +654,8 @@
       const resultSection = document.getElementById('result-section');
       const resultContent = document.getElementById('result-content');
 
+      const customSelectors = data.metadata?.custom_selectors || {};
+
       const html = `
         <div class="result-item">
           <strong>Status:</strong> ${data.status.toUpperCase()}
@@ -429,6 +669,16 @@
         <div class="result-item">
           <strong>Selected Indices:</strong> ${(data.selected_indices || []).join(', ') || 'None'}
         </div>
+        ${customSelectors.form_fields ? `
+        <div class="result-item">
+          <strong>Form Fields Filled:</strong> ${Object.keys(customSelectors.form_fields).length}
+        </div>
+        ` : ''}
+        ${customSelectors.trigger_selector ? `
+        <div class="result-item">
+          <strong>Trigger Used:</strong> ${customSelectors.trigger_selector}
+        </div>
+        ` : ''}
         <div class="result-item">
           <strong>Metadata:</strong> Saved to tiles/metadata.json
         </div>
@@ -440,6 +690,11 @@
 
     function reset() {
       document.getElementById('url-input').value = '';
+      document.getElementById('form-fields').value = '';
+      document.getElementById('trigger-selector').value = '';
+      document.getElementById('captcha-selector').value = '.g-recaptcha';
+      document.getElementById('wait-before-captcha').value = '2';
+      document.getElementById('wait-after-form').value = '1';
       hideStatus();
       document.getElementById('challenge-section').style.display = 'none';
       document.getElementById('result-section').style.display = 'none';

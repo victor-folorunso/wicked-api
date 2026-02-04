@@ -1,6 +1,7 @@
 """
 General-Purpose CAPTCHA Solver using AI Vision
 Supports any website with reCAPTCHA v2 image challenges
+Allows custom selectors and form interactions
 """
 
 import os
@@ -8,7 +9,7 @@ import time
 import shutil
 import json
 import base64
-from typing import Optional, List, Dict
+from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,14 +19,16 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import TimeoutException, NoSuchElementException
 from webdriver_manager.chrome import ChromeDriverManager
 from urllib.parse import urlparse, parse_qs
 from openai import OpenAI
 
 # === FastAPI Setup ===
-app = FastAPI(title="AI CAPTCHA Solver", version="1.0")
+app = FastAPI(title="AI CAPTCHA Solver", version="2.0")
 
 # Serve tile images
+os.makedirs("tiles", exist_ok=True)
 app.mount("/tiles", StaticFiles(directory="tiles"), name="tiles")
 
 # === Global Browser ===
@@ -35,8 +38,13 @@ wait = None
 # === Request Models ===
 class CaptchaRequest(BaseModel):
     url: str
-    captcha_selector: Optional[str] = ".g-recaptcha"  # CSS selector for CAPTCHA element
-    trigger_action: Optional[str] = None  # Optional: button to click to trigger CAPTCHA
+    captcha_selector: Optional[str] = ".g-recaptcha"  # CSS selector for CAPTCHA div
+    trigger_selector: Optional[str] = None  # Selector for element to click to show CAPTCHA
+    trigger_type: Optional[str] = "css"  # "css" or "xpath"
+    form_fields: Optional[Dict[str, Any]] = None  # Form fields to fill: {selector: value}
+    field_selector_type: Optional[str] = "css"  # "css" or "xpath" or "name" or "id"
+    wait_before_captcha: Optional[int] = 2  # Seconds to wait before interacting with CAPTCHA
+    wait_after_form: Optional[int] = 1  # Seconds to wait after filling form
 
 
 def init_browser():
@@ -50,12 +58,93 @@ def init_browser():
         options.add_argument("--no-sandbox")
         options.add_argument("--window-size=1920,1080")
         options.add_argument("--disable-blink-features=AutomationControlled")
+        options.add_experimental_option("excludeSwitches", ["enable-automation"])
+        options.add_experimental_option('useAutomationExtension', False)
         driver = webdriver.Chrome(
             service=Service(ChromeDriverManager().install()), 
             options=options
         )
         wait = WebDriverWait(driver, 15)
         print("✅ Browser initialized")
+
+
+def find_element_by_selector(selector: str, selector_type: str = "css"):
+    """
+    Find element using different selector strategies
+    """
+    global driver, wait
+    
+    try:
+        if selector_type == "css":
+            return wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, selector)))
+        elif selector_type == "xpath":
+            return wait.until(EC.presence_of_element_located((By.XPATH, selector)))
+        elif selector_type == "name":
+            return wait.until(EC.presence_of_element_located((By.NAME, selector)))
+        elif selector_type == "id":
+            return wait.until(EC.presence_of_element_located((By.ID, selector)))
+        else:
+            raise ValueError(f"Unknown selector type: {selector_type}")
+    except Exception as e:
+        print(f"⚠️  Could not find element with {selector_type} selector '{selector}': {e}")
+        return None
+
+
+def fill_form_fields(form_fields: Dict[str, Any], selector_type: str = "css"):
+    """
+    Fill form fields before triggering CAPTCHA
+    form_fields format: {"selector": "value", ...}
+    """
+    global driver
+    
+    if not form_fields:
+        return
+    
+    print(f"📝 Filling {len(form_fields)} form fields...")
+    
+    for selector, value in form_fields.items():
+        try:
+            element = find_element_by_selector(selector, selector_type)
+            if element:
+                element.clear()
+                element.send_keys(str(value))
+                print(f"  ✅ Filled '{selector}' with '{value}'")
+        except Exception as e:
+            print(f"  ⚠️  Failed to fill '{selector}': {e}")
+
+
+def trigger_captcha_display(trigger_selector: str, trigger_type: str = "css"):
+    """
+    Click element to trigger CAPTCHA display (optional)
+    """
+    global driver, wait
+    
+    if not trigger_selector:
+        return True
+    
+    print(f"🎯 Clicking trigger element: {trigger_selector}")
+    
+    try:
+        if trigger_type == "css":
+            element = wait.until(
+                EC.element_to_be_clickable((By.CSS_SELECTOR, trigger_selector))
+            )
+        elif trigger_type == "xpath":
+            element = wait.until(
+                EC.element_to_be_clickable((By.XPATH, trigger_selector))
+            )
+        else:
+            print(f"⚠️  Unknown trigger type: {trigger_type}")
+            return False
+        
+        element.click()
+        print("✅ Clicked trigger element")
+        time.sleep(2)  # Wait for CAPTCHA to appear
+        return True
+        
+    except Exception as e:
+        print(f"⚠️  Failed to click trigger: {e}")
+        return False
 
 
 def extract_recaptcha_metadata() -> Dict:
@@ -243,7 +332,7 @@ def solve_challenge_with_ai(tiles: List[Dict], prompt: str) -> List[int]:
     # Parse target object from prompt
     # Example: "Select all images with traffic lights" -> "traffic lights"
     target = prompt.lower()
-    for keyword in ["select all images with", "select all squares with", "click on"]:
+    for keyword in ["select all images with", "select all squares with", "click on", "select all"]:
         if keyword in target:
             target = target.split(keyword)[-1].strip()
             break
@@ -323,13 +412,20 @@ async def api_info():
     """API information endpoint"""
     return {
         "service": "AI CAPTCHA Solver",
-        "version": "1.0",
+        "version": "2.0",
         "endpoints": {
             "GET /": "Web interface",
-            "POST /solve": "Solve CAPTCHA on any URL",
+            "POST /solve": "Solve CAPTCHA on any URL with custom selectors",
             "GET /health": "Health check",
             "GET /api": "API information"
-        }
+        },
+        "features": [
+            "Custom selector support",
+            "Form field filling",
+            "Trigger element clicking",
+            "AI-powered image recognition",
+            "Support for any website with reCAPTCHA v2"
+        ]
     }
 
 
@@ -342,6 +438,7 @@ async def health_check():
 async def solve_captcha(request: CaptchaRequest):
     """
     Main endpoint: Navigate to URL, detect CAPTCHA, solve with AI
+    Supports custom selectors for different websites
     """
     global driver, wait
     
@@ -354,12 +451,16 @@ async def solve_captcha(request: CaptchaRequest):
         
         # Navigate to URL
         driver.get(request.url)
-        time.sleep(2)
+        time.sleep(request.wait_before_captcha)
         
-        # Optional: Trigger CAPTCHA (e.g., click a button)
-        if request.trigger_action:
-            # You can expand this to support different trigger types
-            pass
+        # Fill form fields if provided
+        if request.form_fields:
+            fill_form_fields(request.form_fields, request.field_selector_type)
+            time.sleep(request.wait_after_form)
+        
+        # Trigger CAPTCHA if trigger selector provided
+        if request.trigger_selector:
+            trigger_captcha_display(request.trigger_selector, request.trigger_type)
         
         # Extract metadata
         metadata = extract_recaptcha_metadata()
@@ -369,6 +470,19 @@ async def solve_captcha(request: CaptchaRequest):
             return JSONResponse({
                 "status": "no_challenge",
                 "message": "Checkbox passed without image challenge"
+            })
+        
+        # Check if challenge appeared
+        try:
+            challenge_iframe = WebDriverWait(driver, 5).until(
+                EC.presence_of_element_located(
+                    (By.XPATH, "//iframe[contains(@src, 'bframe')]")
+                )
+            )
+        except TimeoutException:
+            return JSONResponse({
+                "status": "no_challenge",
+                "message": "No image challenge appeared. Checkbox likely passed automatically."
             })
         
         # Extract challenge tiles
@@ -386,6 +500,12 @@ async def solve_captcha(request: CaptchaRequest):
         # Save metadata
         result_metadata = {
             "url": request.url,
+            "custom_selectors": {
+                "captcha_selector": request.captcha_selector,
+                "trigger_selector": request.trigger_selector,
+                "trigger_type": request.trigger_type,
+                "form_fields": request.form_fields
+            },
             "recaptcha": metadata,
             "challenge": challenge_data,
             "ai_selection": selected_tiles,
